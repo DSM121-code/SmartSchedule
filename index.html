@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartStudent | Scrollable Mission Control</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { brand: { 500: '#6366f1', 600: '#4f46e5' }, focus: '#8b5cf6', fitness: '#10b981' }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { transition: background-color 0.3s; overflow-x: hidden; }
+        #calendar { min-height: 850px !important; }
+
+        /* THE SIDEBAR SCROLL ENGINE */
+        .sidebar-scroll {
+            height: calc(100vh - 120px); /* Adjusts based on header height */
+            overflow-y: auto;
+            padding-right: 8px; /* Space for the scrollbar */
+        }
+
+        /* Custom Scrollbar Styling */
+        .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+        .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+        .sidebar-scroll::-webkit-scrollbar-thumb {
+            background: rgba(99, 102, 241, 0.2);
+            border-radius: 10px;
+        }
+        .dark .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); }
+        .sidebar-scroll::-webkit-scrollbar-thumb:hover { background: #6366f1; }
+
+        /* Calendar Dark Mode */
+        .dark .fc { --fc-border-color: rgba(255, 255, 255, 0.2); --fc-page-bg-color: #0f172a; }
+        .dark .fc-timegrid-slot { border-bottom: 1px solid rgba(255,255,255,0.1) !important; }
+        .fc .fc-timegrid-slot { height: 3.5em !important; }
+
+        .glass { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(10px); border: 1px solid rgba(0,0,0,0.1); }
+        .dark .glass { background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255,255,255,0.1); }
+        .score-ring { transition: stroke-dashoffset 1s ease; transform: rotate(-90deg); transform-origin: 50% 50%; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+
+<header class="glass sticky top-0 z-[100] px-8 py-4 flex justify-between items-center shadow-sm">
+    <div class="flex items-center gap-3">
+        <div class="bg-brand-600 p-2 rounded-xl text-white"><i data-lucide="layout-grid"></i></div>
+        <h1 class="text-xl font-black tracking-tighter">SmartStudent</h1>
+    </div>
+    <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
+        <i data-lucide="moon" class="dark:hidden text-brand-600"></i>
+        <i data-lucide="sun" class="hidden dark:block text-yellow-400"></i>
+    </button>
+</header>
+
+<main class="max-w-[1700px] mx-auto p-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+
+        <div class="lg:col-span-3">
+            <div class="sidebar-scroll space-y-6">
+
+                <div class="glass p-6 rounded-[2rem] shadow-sm">
+                    <h4 class="text-[10px] font-black uppercase tracking-[0.2em] mb-4 text-slate-400 flex items-center gap-2">
+                        <i data-lucide="upload-cloud" class="w-3 h-3"></i> Data Input
+                    </h4>
+                    <input type="file" accept="image/*" onchange="processSmartGrid(this)" class="text-xs w-full block file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:bg-brand-600 file:text-white cursor-pointer">
+                    <div id="loader" class="hidden mt-4 text-center animate-pulse text-[10px] font-bold text-brand-600">AI ANALYZING...</div>
+                </div>
+
+                <div class="glass p-6 rounded-[2rem] border-b-4 border-amber-500 shadow-sm">
+                    <div class="flex justify-between items-start mb-2">
+                        <h5 class="text-xs font-bold uppercase opacity-60">Weekly Load</h5>
+                        <span id="load-pct-text" class="text-xl font-black text-amber-500">0%</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div id="load-bar-fill" class="h-full bg-amber-500 transition-all duration-1000" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass p-4 rounded-[2rem] border-l-4 border-focus">
+                        <span id="focus-emoji" class="text-lg block mb-2">🧠</span>
+                        <div class="flex items-center gap-2">
+                            <svg class="w-10 h-10"><circle class="text-slate-200 dark:text-slate-800" stroke-width="3" r="18" cx="20" cy="20" fill="transparent"/><circle id="focus-circle" class="text-focus score-ring" stroke-width="3" stroke-dasharray="113" stroke-dashoffset="113" stroke-linecap="round" fill="transparent" r="18" cx="20" cy="20"/></svg>
+                            <span id="focus-val" class="text-sm font-black">0%</span>
+                        </div>
+                    </div>
+                    <div class="glass p-4 rounded-[2rem] border-l-4 border-fitness">
+                        <span id="fitness-emoji" class="text-lg block mb-2">💪</span>
+                        <div class="flex items-center gap-2">
+                            <svg class="w-10 h-10"><circle class="text-slate-200 dark:text-slate-800" stroke-width="3" r="18" cx="20" cy="20" fill="transparent"/><circle id="fitness-circle" class="text-fitness score-ring" stroke-width="3" stroke-dasharray="113" stroke-dashoffset="113" stroke-linecap="round" fill="transparent" r="18" cx="20" cy="20"/></svg>
+                            <span id="fitness-val" class="text-sm font-black">0%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass p-6 rounded-[2rem] border-b-4 border-brand-500 shadow-sm">
+                    <div class="flex items-center gap-3 mb-1">
+                        <i data-lucide="zap" class="w-4 h-4 text-brand-500"></i>
+                        <h5 class="text-xs font-bold uppercase opacity-60 text-slate-400">Peak Performance</h5>
+                    </div>
+                    <p id="busiest-day" class="text-xl font-black">Waiting...</p>
+                </div>
+
+                <div class="glass p-6 rounded-[2rem] border-b-4 border-emerald-500 shadow-sm">
+                    <div class="flex items-center gap-3 mb-1">
+                        <i data-lucide="coffee" class="w-4 h-4 text-emerald-500"></i>
+                        <h5 class="text-xs font-bold uppercase opacity-60 text-slate-400">Rest Opportunity</h5>
+                    </div>
+                    <p id="lightest-day" class="text-xl font-black">Waiting...</p>
+                </div>
+
+                <div class="glass p-6 rounded-[2rem] border-b-4 border-slate-400 shadow-sm">
+                    <div class="flex items-center gap-3 mb-1">
+                        <i data-lucide="clock" class="w-4 h-4 text-slate-500"></i>
+                        <h5 class="text-xs font-bold uppercase opacity-60 text-slate-400">Weekly Volume</h5>
+                    </div>
+                    <p id="total-hours" class="text-xl font-black">0.0 hrs</p>
+                </div>
+
+                <div class="glass p-6 rounded-[2rem] bg-gradient-to-br from-brand-500/5 to-transparent">
+                    <h5 class="text-[10px] font-black uppercase tracking-widest text-brand-600 mb-2">Personalized Goal</h5>
+                    <p id="smart-tip" class="text-xs font-medium leading-relaxed italic text-slate-600 dark:text-slate-400">
+                        "Start adding your schedule to unlock AI efficiency tips."
+                    </p>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="lg:col-span-9">
+            <div class="glass rounded-[2.5rem] p-3 shadow-2xl">
+                <div id="calendar"></div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<script>
+    let calendar;
+
+    function toggleTheme() {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+        if(calendar) calendar.render();
+    }
+    if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark');
+
+    document.addEventListener('DOMContentLoaded', function() {
+        lucide.createIcons();
+        calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+            initialView: 'timeGridWeek',
+            slotMinTime: '00:00:00',
+            slotMaxTime: '24:00:00',
+            allDaySlot: false,
+            height: 'auto',
+            nowIndicator: true,
+            headerToolbar: { left: 'prev,next today', center: 'title', right: 'timeGridWeek,timeGridDay' },
+            eventChange: updateScores,
+            eventAdd: updateScores,
+            eventRemove: updateScores,
+            selectable: true,
+            select: function(info) {
+                let title = prompt('Activity:');
+                if (title) {
+                    const isFit = /gym|run|workout|sport|yoga/i.test(title);
+                    calendar.addEvent({ title, start: info.start, end: info.end, backgroundColor: isFit ? '#10b981' : '#8b5cf6' });
+                }
+                calendar.unselect();
+            }
+        });
+        calendar.render();
+        setTimeout(() => { calendar.render(); updateScores(); }, 500);
+    });
+
+    function updateScores() {
+        const events = calendar.getEvents();
+        let study = 0, fit = 0, total = 0;
+        const daily = [0,0,0,0,0,0,0];
+
+        events.forEach(e => {
+            const hrs = (e.end - e.start) / 3600000;
+            total += hrs;
+            daily[e.start.getDay()] += hrs;
+            const t = e.title.toLowerCase();
+            if (/[a-z]{2}\d{4}/.test(t) || t.includes('study')) study += hrs;
+            if (/gym|run|workout|sport|yoga/i.test(t)) fit += hrs;
+        });
+
+        const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+        // Peak Day Calculation
+        let maxIdx = daily.indexOf(Math.max(...daily));
+        document.getElementById('busiest-day').innerText = total > 0 ? days[maxIdx] : "---";
+
+        // Light Day Calculation
+        let minH = 999, minIdx = -1;
+        daily.forEach((h, i) => { if(h > 0 && h < minH) { minH = h; minIdx = i; } });
+        document.getElementById('lightest-day').innerText = minIdx !== -1 ? days[minIdx] : "None";
+
+        document.getElementById('total-hours').innerText = total.toFixed(1) + " hrs";
+
+        const load = Math.min(Math.round((total / 60) * 100), 100);
+        document.getElementById('load-pct-text').innerText = load + "%";
+        document.getElementById('load-bar-fill').style.width = load + "%";
+
+        // Update Rings
+        updateRing('focus-circle', 'focus-val', 'focus-emoji', study, 35, '🧠', '🔥');
+        updateRing('fitness-circle', 'fitness-val', 'fitness-emoji', fit, 7, '💪', '⚡');
+
+        // SMART TIP LOGIC
+        const tipEl = document.getElementById('smart-tip');
+        if (load > 85) tipEl.innerText = "🚨 High Load detected. Your Peak Day is " + days[maxIdx] + ". Ensure you block out hydration and rest.";
+        else if (fit < 3) tipEl.innerText = "💪 Movement is low. Try adding a 30-min workout on " + (minIdx !== -1 ? days[minIdx] : "your free day") + ".";
+        else if (study > 20) tipEl.innerText = "🔥 Study beast! Remember the Pomodoro technique to keep that Focus score high.";
+        else if (total > 0) tipEl.innerText = "✨ Schedule looking balanced. Keep sticking to your routines!";
+    }
+
+    function updateRing(id, valId, emId, val, target, def, act) {
+        const score = Math.min(Math.round((val / target) * 100), 100);
+        const circ = 113;
+        document.getElementById(id).style.strokeDashoffset = circ - (score / 100) * circ;
+        document.getElementById(valId).innerText = score + "%";
+        document.getElementById(emId).innerText = score > 50 ? act : def;
+    }
+
+    async function processSmartGrid(input) {
+        if (!input.files[0]) return;
+        document.getElementById('loader').classList.remove('hidden');
+        try {
+            const result = await Tesseract.recognize(input.files[0], 'eng');
+            const subjects = result.data.words.filter(w => /[A-Z]{2}\d{4}/.test(w.text.toUpperCase()));
+            if (subjects.length > 0) {
+                const minX = Math.min(...subjects.map(s => s.bbox.x0)), maxX = Math.max(...subjects.map(s => s.bbox.x1));
+                const slotW = (maxX - minX) / 9;
+                const times = ["08:00", "09:00", "10:00", "11:05", "12:00", "SKIP", "13:15", "14:15", "15:15", "16:20"];
+                const dayMap = { 'MON': 1, 'TUE': 2, 'WED': 3, 'THU': 4, 'FRI': 5 };
+                result.data.lines.forEach(line => {
+                    let d = null;
+                    for (let k in dayMap) if (line.text.toUpperCase().includes(k)) d = dayMap[k];
+                    if (d) {
+                        line.words.forEach(w => {
+                            if (/[A-Z]{2}\d{4}/.test(w.text.toUpperCase())) {
+                                let i = Math.round((w.bbox.x0 - minX) / slotW);
+                                if (i >= 5) i++;
+                                if (times[i] && times[i] !== "SKIP") {
+                                    calendar.addEvent({ title: w.text.toUpperCase(), startTime: times[i], daysOfWeek: [d], duration: '00:55', backgroundColor: '#8b5cf6' });
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+            updateScores();
+        } finally { document.getElementById('loader').classList.add('hidden'); }
+    }
+</script>
+</body>
+</html>
